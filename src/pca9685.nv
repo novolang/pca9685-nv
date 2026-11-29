@@ -60,6 +60,7 @@
 // pin enter through `PcaLink`, which `Pca9685Link` implements over a
 // board's handles and a test implements over a double of the part.
 
+use std.int
 use embedded_hal.{ BoardI2c, BoardGpio, BoardTimer, I2cBus, GpioOut, Timer, Pwm }
 use dev_bus.{ DeviceWiring, DevBytes }
 
@@ -297,11 +298,7 @@ pub fn pulse_counts(us: Int, osc_hz: Int, prescale: Int) -> Int
 pub fn servo_us_of(angle_deg: Int, range_deg: Int, min_us: Int, max_us: Int) -> Int
     if range_deg <= 0
         return min_us
-    var a = angle_deg
-    if a < 0
-        a = 0
-    if a > range_deg
-        a = range_deg
+    let a = int.clamp(angle_deg, 0, range_deg)
     min_us + (max_us - min_us) * a / range_deg
 
 // The register address of byte `i` (0 ON_L, 1 ON_H, 2 OFF_L, 3 OFF_H) of

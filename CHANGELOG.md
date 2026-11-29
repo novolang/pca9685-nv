@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.3 — 2026-11-29
+
+The package asks for devices-nv ^0.4.1, the release the migrated drivers ask for, and for novo 0.26.3 or later, for the clamp that the standard library holds.
+
+### Changed
+
+- `servo_us_of` holds the angle to 0 to `range_deg` with `int.clamp`.  No signature and no answer changed.
+- The package keeps `PcaLink` and its own `reg_read` and `reg_write`: the link writes a run of bytes from a register, where devices-nv's `RegPort.write_reg` writes one value, so `RegPort` does not apply.  `link_ready` keeps its body because it drives the OE pin high before it makes it an output, which `wiring_i2c_setup` does not.
+- Image size of `examples/servo_sweep.nv`, flash total, before and after: 15,504 bytes on nrf52840-dk, 16,564 on nrf54lm20-dk, 17,228 on frdm-mcxn947 and 7,780 on nrf52-qemu, equal in each.
+
 ## 0.1.2 — 2026-11-27
 
 The README example and `examples/servo_sweep.nv` call `pwm.servo_pulse_us` and `pwm.led_duty` without a binding.  No signature of the package changed.
