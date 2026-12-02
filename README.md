@@ -128,7 +128,7 @@ novo pkg add pca9685-nv
 
 | Module | What is in it |
 |---|---|
-| `pca9685` | The computations (prescale, frequency, duty and pulse counts, servo angle), the register access over the trait `PcaLink`, the start, sleep, wake and restart sequences, the channel functions, the bus and pin framing, the types `Pca9685` and `Pca9685Link`, and the `Pwm` implementation |
+| `pca9685` | The computations (prescale, frequency, duty and pulse counts, servo angle), the trait `PcaLink` over devices-nv's `RegPort`, the start, sleep, wake and restart sequences, the channel functions, the bus and pin framing, the types `Pca9685` and `Pca9685Link`, and the `Pwm` implementation |
 
 ## How to choose an entry point
 
@@ -141,10 +141,13 @@ it:
 ```
 
 A program that holds its own bus, or a test with a double of the part,
-implements `PcaLink` over its bus and calls the module's functions, which
-take the link: `pca9685.start(link, osc_hz, config)`,
-`pca9685.channel_duty(link, ch, permille)`. The framing of the bus is
-`i2c_read`, `i2c_write` and `i2c_call`, generic over `I2cBus`.
+implements devices-nv's `RegPort` (`read_regs`, `write_reg` and `write_regs`)
+and `PcaLink` over its bus and calls the module's functions, which take the
+link: `pca9685.start(link, osc_hz, config)`,
+`pca9685.channel_duty(link, ch, permille)`. The register reads and writes are
+the methods of `RegPort`, `link.read_reg(reg)` and `link.write_reg(reg, v)`.
+The framing of the bus is `i2c_read`, `i2c_write` and `i2c_call`, generic
+over `I2cBus`.
 
 | Method of `Pca9685` | What it does |
 |---|---|

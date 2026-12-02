@@ -62,7 +62,7 @@
 
 use std.int
 use embedded_hal.{ BoardI2c, BoardGpio, BoardTimer, I2cBus, GpioOut, Timer, Pwm }
-use dev_bus.{ DeviceWiring, DevBytes }
+use dev_bus.{ DeviceWiring, DevBytes, RegPort }
 
 // The registers.
 let REG_MODE1    = 0x00
@@ -181,18 +181,17 @@ pub fn config_at(hz: Int) -> Pca9685Config
 
 // ── The link ─────────────────────────────────────────────────────────
 
-// What the driver needs from the board: the registers over the bus, the
-// general-call write, a wait in microseconds, and the OE pin.  A board's
-// handles implement it as `Pca9685Link`; a test implements it over a
-// double of the part.  `link_read` reads `n` registers from `reg` in one
-// transaction; `link_write` writes the bytes of `src` from `reg` in one
-// transaction; `link_call` writes one byte to the general-call address;
-// `link_output` drives the OE pin, low to enable the outputs, and
-// answers `false` for a wiring with no OE pin; `link_setup` makes the
-// bus and the OE pin ready.
-pub trait PcaLink
-    fn link_read(self, reg: Int, n: Int, var dst: DevBytes) -> Bool [hw]
-    fn link_write(self, reg: Int, src: DevBytes) -> Bool [hw]
+// What the driver needs from the board.  The registers over the bus are
+// devices-nv's `RegPort`: `read_regs` reads `n` registers from `reg` in
+// one transaction, `write_reg` writes one register, and `write_regs`
+// writes the bytes of `src` from `reg` in one transaction, which the
+// channel registers need.  `link_call` writes one byte to the
+// general-call address; `link_wait` waits `us` microseconds;
+// `link_output` drives the OE pin, low to enable the outputs, and answers
+// `false` for a wiring with no OE pin; `link_setup` makes the bus and the
+// OE pin ready.  A board's handles implement it as `Pca9685Link`; a test
+// implements it over a double of the part.
+pub trait PcaLink: RegPort
     fn link_call(self, byte: Int) -> Bool [hw]
     fn link_wait(self, us: Int) [hw]
     fn link_output(self, enable: Bool) -> Bool [hw]
@@ -320,42 +319,39 @@ fn put_channel(var b: DevBytes, on: Int, off: Int)
 // ── Register access, over any link ───────────────────────────────────
 
 // One register, or `None` when the part does not answer.
-pub fn reg_read<L: PcaLink>(l: L, reg: Int) -> ?Int [hw]
-    var b: DevBytes = Vec.new()
-    if not l.link_read(reg, 1, var b)
-        return None
-    Some(b[0] as Int)
+pub @deprecated(since = "0.2.0", replace_with = "RegPort.read_reg")
+fn reg_read<L: PcaLink>(l: L, reg: Int) -> ?Int [hw]
+    l.read_reg(reg)
 
 // Writes one register: whether the part acknowledged.
-pub fn reg_write<L: PcaLink>(l: L, reg: Int, v: Int) -> Bool [hw]
-    var b: DevBytes = Vec.new()
-    let _ = b.push((v & 0xFF) as u8)
-    l.link_write(reg, b)
+pub @deprecated(since = "0.2.0", replace_with = "RegPort.write_reg")
+fn reg_write<L: PcaLink>(l: L, reg: Int, v: Int) -> Bool [hw]
+    l.write_reg(reg, v)
 
 // MODE1 written with RESTART masked out, so a read-modify-write that
 // read RESTART as 1 does not restart the part.
 fn mode1_write<L: PcaLink>(l: L, v: Int) -> Bool [hw]
-    reg_write(l, REG_MODE1, v & (0xFF ^ MODE1_RESTART))
+    l.write_reg(REG_MODE1, v & (0xFF ^ MODE1_RESTART))
 
 // The prescale written and read back.  The part ignores a write while
 // SLEEP is clear and acknowledges it all the same, so only a read shows
 // whether it took it.
 fn prescale_write<L: PcaLink>(l: L, p: Int) -> Bool [hw]
-    if not reg_write(l, REG_PRESCALE, p)
+    if not l.write_reg(REG_PRESCALE, p)
         return false
-    reg_read(l, REG_PRESCALE) == Some(p)
+    l.read_reg(REG_PRESCALE) == Some(p)
 
 // MODE1, or `None`.
 pub fn mode1_read<L: PcaLink>(l: L) -> ?Int [hw]
-    reg_read(l, REG_MODE1)
+    l.read_reg(REG_MODE1)
 
 // MODE2, or `None`.
 pub fn mode2_read<L: PcaLink>(l: L) -> ?Int [hw]
-    reg_read(l, REG_MODE2)
+    l.read_reg(REG_MODE2)
 
 // The prescale register, or `None`.
 pub fn prescale_read<L: PcaLink>(l: L) -> ?Int [hw]
-    reg_read(l, REG_PRESCALE)
+    l.read_reg(REG_PRESCALE)
 
 // ── Start, sleep and wake ────────────────────────────────────────────
 
@@ -416,7 +412,7 @@ pub fn start<L: PcaLink>(l: L, osc_hz: Int, c: Pca9685Config) -> Int [hw]
         if not mode1_write(l, base | MODE1_SLEEP | MODE1_EXTCLK)
             return -2
         run = base | MODE1_EXTCLK
-    if not reg_write(l, REG_MODE2, mode2_of(c))
+    if not l.write_reg(REG_MODE2, mode2_of(c))
         return -2
     if not prescale_write(l, p)
         return -2
@@ -428,7 +424,7 @@ pub fn start<L: PcaLink>(l: L, osc_hz: Int, c: Pca9685Config) -> Int [hw]
     if not c.ext_clk
         l.link_wait(OSC_WAIT_US)
     if c.keep_outputs and restart
-        if not reg_write(l, REG_MODE1, run | MODE1_RESTART)
+        if not l.write_reg(REG_MODE1, run | MODE1_RESTART)
             return -2
     let _ = l.link_output(true)
     0
@@ -467,7 +463,7 @@ pub fn set_frequency<L: PcaLink>(l: L, osc_hz: Int, hz: Int) -> Int [hw]
             return -2
         l.link_wait(OSC_WAIT_US)
         if restart
-            if not reg_write(l, REG_MODE1, keep | MODE1_RESTART)
+            if not l.write_reg(REG_MODE1, keep | MODE1_RESTART)
                 return -2
     0
 
@@ -487,7 +483,7 @@ pub fn wake<L: PcaLink>(l: L, restart: Bool) -> Bool [hw]
         return false
     l.link_wait(OSC_WAIT_US)
     if restart and (m & MODE1_RESTART) != 0
-        return reg_write(l, REG_MODE1, awake | MODE1_RESTART)
+        return l.write_reg(REG_MODE1, awake | MODE1_RESTART)
     true
 
 // Resets every PCA9685 on the bus with the software-reset call: the byte
@@ -507,7 +503,7 @@ pub fn output_enable<L: PcaLink>(l: L, on: Bool) -> Bool [hw]
 // Sets the address the part answers to as the all-call address, 7 bits
 // (power-up 0x70).  Whether the part took it.
 pub fn set_allcall_address<L: PcaLink>(l: L, addr: Int) -> Bool [hw]
-    reg_write(l, REG_ALLCALL, (addr & 0x7F) << 1)
+    l.write_reg(REG_ALLCALL, (addr & 0x7F) << 1)
 
 // Sets the sub-address `n`, 1 to 3, to the 7-bit `addr` (power-up
 // 0x71, 0x72 and 0x74).  Whether the part took it; `false` for an `n`
@@ -515,7 +511,7 @@ pub fn set_allcall_address<L: PcaLink>(l: L, addr: Int) -> Bool [hw]
 pub fn set_subaddress<L: PcaLink>(l: L, n: Int, addr: Int) -> Bool [hw]
     if n < 1 or n > 3
         return false
-    reg_write(l, REG_SUBADR1 + n - 1, (addr & 0x7F) << 1)
+    l.write_reg(REG_SUBADR1 + n - 1, (addr & 0x7F) << 1)
 
 // Chooses which extra addresses the part answers: the all-call address
 // when `allcall` is true, and the sub-addresses in `subs`, a mask with
@@ -529,7 +525,7 @@ pub fn set_responses<L: PcaLink>(l: L, allcall: Bool, subs: Int) -> Bool [hw]
 
 // The all-call address as a 7-bit address, or `None`.
 pub fn allcall_address<L: PcaLink>(l: L) -> ?Int [hw]
-    let Some(v) = reg_read(l, REG_ALLCALL) else return None
+    let Some(v) = l.read_reg(REG_ALLCALL) else return None
     Some(v >> 1)
 
 // ── Channels ─────────────────────────────────────────────────────────
@@ -562,7 +558,7 @@ pub fn channel_set<L: PcaLink>(l: L, ch: Int, on: Int, off: Int) -> Bool [hw]
         return false
     var b: DevBytes = Vec.new()
     put_channel(var b, on, off)
-    l.link_write(led_reg(ch, 0), b)
+    l.write_regs(led_reg(ch, 0), b)
 
 // The registers of channel `ch`, 0 to 15, read in one transaction, or
 // `None` when the part does not answer or the channel is outside 0 to 15
@@ -571,7 +567,7 @@ pub fn channel_read<L: PcaLink>(l: L, ch: Int) -> ?PcaChannel [hw]
     if ch < 0 or ch >= PCA9685_ALL
         return None
     var b: DevBytes = Vec.new()
-    if not l.link_read(led_reg(ch, 0), 4, var b)
+    if not l.read_regs(led_reg(ch, 0), 4, var b)
         return None
     let on = b[0] as Int | ((b[1] as Int & 0x1F) << 8)
     let off = b[2] as Int | ((b[3] as Int & 0x1F) << 8)
@@ -711,13 +707,19 @@ struct Pca9685Link
     timer: BoardTimer
     w: DeviceWiring
 
-impl PcaLink for Pca9685Link
-    fn link_read(self, reg: Int, n: Int, var dst: DevBytes) -> Bool [hw]
+impl RegPort for Pca9685Link
+    fn read_regs(self, reg: Int, n: Int, var dst: DevBytes) -> Bool [hw]
         i2c_read(self.bus, self.w, reg, n, var dst)
 
-    fn link_write(self, reg: Int, src: DevBytes) -> Bool [hw]
+    fn write_reg(self, reg: Int, v: Int) -> Bool [hw]
+        var b: DevBytes = Vec.new()
+        let _ = b.push((v & 0xFF) as u8)
+        i2c_write(self.bus, self.w, reg, b)
+
+    fn write_regs(self, reg: Int, src: DevBytes) -> Bool [hw]
         i2c_write(self.bus, self.w, reg, src)
 
+impl PcaLink for Pca9685Link
     fn link_call(self, byte: Int) -> Bool [hw]
         i2c_call(self.bus, byte)
 

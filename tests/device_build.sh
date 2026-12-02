@@ -25,7 +25,7 @@ cp "$PKG/examples/servo_sweep.nv" "$WORK/src/main.nv"
 cat > "$WORK/novo.toml" <<EOF
 [package]
 name    = "pca9685-nv-device"
-version = "0.1.3"
+version = "0.2.0"
 main    = "src/main.nv"
 
 [dependencies]

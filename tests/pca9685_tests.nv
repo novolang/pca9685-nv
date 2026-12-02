@@ -33,7 +33,7 @@
 
 use std.test
 use embedded_hal.{ BoardI2c, BoardGpio, I2cBus, GpioOut, Timer, Pwm }
-use dev_bus.{ DeviceWiring, DevBytes }
+use dev_bus.{ DeviceWiring, DevBytes, RegPort }
 use pca9685
 use pca9685.{ Pca9685, PcaLink, PcaChannel, Pca9685Config }
 
@@ -264,13 +264,19 @@ struct TestLink
     c: Chip
     w: DeviceWiring
 
-impl PcaLink for TestLink
-    fn link_read(self, reg: Int, n: Int, var dst: DevBytes) -> Bool [hw]
+impl RegPort for TestLink
+    fn read_regs(self, reg: Int, n: Int, var dst: DevBytes) -> Bool [hw]
         pca9685.i2c_read(FakeI2c { c: self.c }, self.w, reg, n, var dst)
 
-    fn link_write(self, reg: Int, src: DevBytes) -> Bool [hw]
+    fn write_reg(self, reg: Int, v: Int) -> Bool [hw]
+        var b: DevBytes = Vec.new()
+        let _ = b.push((v & 0xFF) as u8)
+        pca9685.i2c_write(FakeI2c { c: self.c }, self.w, reg, b)
+
+    fn write_regs(self, reg: Int, src: DevBytes) -> Bool [hw]
         pca9685.i2c_write(FakeI2c { c: self.c }, self.w, reg, src)
 
+impl PcaLink for TestLink
     fn link_call(self, byte: Int) -> Bool [hw]
         pca9685.i2c_call(FakeI2c { c: self.c }, byte)
 
@@ -417,12 +423,20 @@ fn test_the_default_settings_are_the_parts_own() [io]
 fn test_a_register_is_read_and_written_in_one_transaction() [io]
     let c = awake()
     let l = link(c)
-    test.assert(pca9685.reg_write(l, 0x01, 0x0C))
-    test.assert_eq(pca9685.reg_read(l, 0x01) ?? -1, 0x0C)
+    test.assert(l.write_reg(0x01, 0x0C))
+    test.assert_eq(l.read_reg(0x01) ?? -1, 0x0C)
     test.assert(log_is(c, [2, 1, 1, 0x0C, 1, 1, 1]))
     test.assert_eq(pca9685.mode2_read(l) ?? -1, 0x0C)
     test.assert_eq(pca9685.mode1_read(l) ?? -1, 0x20)
     test.assert_eq(pca9685.prescale_read(l) ?? -1, 0x1E)
+
+@test
+fn test_the_deprecated_register_functions_answer_as_the_methods_do() [io]
+    let c = awake()
+    let l = link(c)
+    test.assert(pca9685.reg_write(l, 0x01, 0x0C))
+    test.assert_eq(pca9685.reg_read(l, 0x01), l.read_reg(0x01))
+    test.assert_eq(pca9685.reg_read(l, 0x01) ?? -1, 0x0C)
 
 @test
 fn test_a_channel_is_four_bytes_in_one_transaction() [io]
@@ -1128,6 +1142,7 @@ fn test_the_part_on_a_board_answers_as_absent_hardware() [io]
     test.assert(not p.servo_pulse_us(0, 1500))
     test.assert(not p.pulse(0, 0, 100))
     test.assert(not p.all_off())
+    test.assert(not p.link.write_reg(0x01, 0x0C))
     test.assert(not p.sleep())
     test.assert(not p.wake(true))
     test.assert(not p.outputs(true))

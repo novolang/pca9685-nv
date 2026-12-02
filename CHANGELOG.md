@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.2.0 — 2026-12-02
+
+The register reads and writes are devices-nv's `RegPort`, and `PcaLink` is smaller by the two methods that carried them.  The release depends on devices-nv 0.4.1, as 0.1.3 does.
+
+### Breaking
+
+- **`PcaLink` has the supertrait `RegPort` and no longer declares `link_read` and `link_write`.**  A type that implements `PcaLink` for a bus of its own moves them into an `impl RegPort`: `link_read` is `read_regs`, `link_write` is `write_regs`, and `write_reg`, which writes one register, is new.  *Migration:* with `use dev_bus.{ RegPort }`,
+
+  ```novo
+  impl RegPort for MyLink
+      fn read_regs(self, reg: Int, n: Int, var dst: DevBytes) -> Bool [hw]
+          ...
+      fn write_reg(self, reg: Int, v: Int) -> Bool [hw]
+          ...
+      fn write_regs(self, reg: Int, src: DevBytes) -> Bool [hw]
+          ...
+
+  impl PcaLink for MyLink
+      ...                      // link_call, link_wait, link_output and link_setup stay where they are
+  ```
+
+  The package's own `Pca9685Link` is migrated.  A caller that holds one is unaffected.
+
+### Deprecated
+
+- `reg_read` and `reg_write` are one-line functions over `RegPort.read_reg` and `RegPort.write_reg`.  Each warns W1001 at a call with the replacement named, and is removed in the next release.  `PcaLink` itself is the driver's trait and stays.
+
+### Changed
+
+- The driver reads and writes registers with `RegPort`'s `read_reg` and `write_reg`, and the channel registers with `read_regs` and `write_regs`.  The package keeps `link_ready`, which drives the OE pin high before it makes it an output, which `wiring_i2c_setup` does not.
+- Image size of `examples/servo_sweep.nv`, flash total, before and after: 15,184 and 15,120 bytes on nrf52840-dk, 16,180 and 16,116 on nrf54lm20-dk, 16,788 and 16,724 on frdm-mcxn947, and 7,460 on nrf52-qemu before and after.
+- The suite gains a test of the two deprecated functions and the link double implements `RegPort`.
+
 ## 0.1.3 — 2026-11-29
 
 The package asks for devices-nv ^0.4.1, the release the migrated drivers ask for, and for novo 0.26.3 or later, for the clamp that the standard library holds.
